@@ -190,13 +190,20 @@ def processar(img_bgr, cfg):
     morf = aplicar_morfologia(binaria, cfg.get("morfologia"))
     rotulos = measure.label(morf, connectivity=2)
 
-    descritores, predicao = [], np.zeros_like(morf)
-    for reg in measure.regionprops(rotulos, intensity_image=cinza):
-        d = extrair_descritores(reg, cinza, hsv, reflexo, img.shape)
-        d["aprovada"], d["motivo"] = regiao_aprovada(d, cfg.get("filtros", {}))
-        descritores.append(d)
-        if d["aprovada"]:
-            predicao[rotulos == reg.label] = 1
+    filtros = cfg.get("filtros", {})
+    descritores = [extrair_descritores(reg, cinza, hsv, reflexo, img.shape)
+                   for reg in measure.regionprops(rotulos, intensity_image=cinza)]
+    decisao = cfg.get("decisao", {"tipo": "regra"})
+    if decisao["tipo"] == "classificador":
+        from .classificador import decidir
+        decidir(descritores, decisao, filtros)
+    elif decisao["tipo"] == "regra":
+        for d in descritores:
+            d["aprovada"], d["motivo"] = regiao_aprovada(d, filtros)
+    else:
+        raise ValueError(f"decisao desconhecida: {decisao['tipo']}")
+    aprovados = [d["rotulo"] for d in descritores if d["aprovada"]]
+    predicao = np.isin(rotulos, aprovados).astype(np.uint8)
 
     return {"img": img, "escala": escala, "cinza": cinza, "realce": realce,
             "binaria": binaria, "reflexo": reflexo, "morfologia": morf,

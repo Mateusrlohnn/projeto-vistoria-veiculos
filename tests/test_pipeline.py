@@ -91,3 +91,23 @@ def test_fechamento_linear_reconecta_sem_engordar():
     assert out[20, 25:28].all()          # lacuna fechada
     assert out[18:23, 10].sum() == 1      # traco continua com 1 px de largura
     assert (out >= m).all()               # fechamento nao remove pixels
+
+
+def test_classificador_c_carrega_e_decide():
+    """Config C usa o modelo versionado; toda regiao recebe decisao e motivo."""
+    img, ref = imagem_sintetica()
+    r = processar(img, carregar_cfg("C_classificador"))
+    assert r["descritores"]
+    for d in r["descritores"]:
+        assert d["motivo"] in {"arranhao", "classificador", "area pequena", "area grande"}
+        if d["motivo"] in {"arranhao", "classificador"}:
+            assert 0.0 <= d["prob_arranhao"] <= 1.0
+    assert set(np.unique(r["predicao"])) <= {0, 1}
+
+
+def test_classificador_modelo_ausente_da_erro_claro():
+    cfg = carregar_cfg("C_classificador")
+    cfg["decisao"]["modelo"] = "models/nao_existe.joblib"
+    img, _ = imagem_sintetica()
+    with pytest.raises(FileNotFoundError, match="treinar_classificador"):
+        processar(img, cfg)
