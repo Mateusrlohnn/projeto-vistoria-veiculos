@@ -1,0 +1,293 @@
+{
+  "IMG_5498": {
+    "imagem": "data/car_scratch/IMG_5498.jpg",
+    "config": "B_ajustado",
+    "n_arranhoes": 13,
+    "caixas": [
+      {
+        "x": 464,
+        "y": 214,
+        "w": 60,
+        "h": 16,
+        "comprimento_px": 67.8,
+        "alongamento": 10.72,
+        "prob_arranhao": null
+      },
+      {
+        "x": 662,
+        "y": 214,
+        "w": 30,
+        "h": 18,
+        "comprimento_px": 38.8,
+        "alongamento": 8.62,
+        "prob_arranhao": null
+      },
+      {
+        "x": 334,
+        "y": 228,
+        "w": 16,
+        "h": 8,
+        "comprimento_px": 18.2,
+        "alongamento": 2.76,
+        "prob_arranhao": null
+      },
+      {
+        "x": 572,
+        "y": 268,
+        "w": 64,
+        "h": 24,
+        "comprimento_px": 78.0,
+        "alongamento": 6.06,
+        "prob_arranhao": null
+      },
+      {
+        "x": 522,
+        "y": 292,
+        "w": 36,
+        "h": 8,
+        "comprimento_px": 40.2,
+        "alongamento": 7.64,
+        "prob_arranhao": null
+      },
+      {
+        "x": 474,
+        "y": 302,
+        "w": 22,
+        "h": 8,
+        "comprimento_px": 25.4,
+        "alongamento": 4.73,
+        "prob_arranhao": null
+      },
+      {
+        "x": 458,
+        "y": 394,
+        "w": 88,
+        "h": 44,
+        "comprimento_px": 105.4,
+        "alongamento": 10.54,
+        "prob_arranhao": null
+      },
+      {
+        "x": 666,
+        "y": 424,
+        "w": 28,
+        "h": 8,
+        "comprimento_px": 29.2,
+        "alongamento": 3.65,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1218,
+        "y": 444,
+        "w": 16,
+        "h": 6,
+        "comprimento_px": 17.0,
+        "alongamento": 2.76,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1190,
+        "y": 736,
+        "w": 48,
+        "h": 12,
+        "comprimento_px": 54.0,
+        "alongamento": 6.35,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1192,
+        "y": 778,
+        "w": 20,
+        "h": 22,
+        "comprimento_px": 30.0,
+        "alongamento": 3.63,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1220,
+        "y": 812,
+        "w": 24,
+        "h": 22,
+        "comprimento_px": 31.8,
+        "alongamento": 3.44,
+        "prob_arranhao": null
+      },
+      {
+        "x": 308,
+        "y": 914,
+        "w": 14,
+        "h": 6,
+        "comprimento_px": 15.2,
+        "alongamento": 2.77,
+        "prob_arranhao": null
+      }
+    ]
+  },
+  "IMG_5502": {
+    "imagem": "data/car_scratch/IMG_5502.jpg",
+    "config": "B_ajustado",
+    "n_arranhoes": 2,
+    "caixas": [
+      {
+        "x": 392,
+        "y": 396,
+        "w": 16,
+        "h": 14,
+        "comprimento_px": 23.2,
+        "alongamento": 3.84,
+        "prob_arranhao": null
+      },
+      {
+        "x": 676,
+        "y": 488,
+        "w": 24,
+        "h": 8,
+        "comprimento_px": 29.0,
+        "alongamento": 4.43,
+        "prob_arranhao": null
+      }
+    ]
+  },
+  "IMG_5522": {
+    "imagem": "data/car_scratch/IMG_5522.jpg",
+    "config": "B_ajustado",
+    "n_arranhoes": 15,
+    "caixas": [
+      {
+        "x": 0,
+        "y": 0,
+        "w": 50,
+        "h": 14,
+        "comprimento_px": 56.2,
+        "alongamento": 4.83,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1030,
+        "y": 0,
+        "w": 22,
+        "h": 8,
+        "comprimento_px": 24.6,
+        "alongamento": 3.51,
+        "prob_arranhao": null
+      },
+      {
+        "x": 940,
+        "y": 10,
+        "w": 22,
+        "h": 12,
+        "comprimento_px": 26.6,
+        "alongamento": 5.49,
+        "prob_arranhao": null
+      },
+      {
+        "x": 250,
+        "y": 20,
+        "w": 16,
+        "h": 8,
+        "comprimento_px": 19.6,
+        "alongamento": 4.52,
+        "prob_arranhao": null
+      },
+      {
+        "x": 188,
+        "y": 24,
+        "w": 42,
+        "h": 16,
+        "comprimento_px": 49.6,
+        "alongamento": 6.06,
+        "prob_arranhao": null
+      },
+      {
+        "x": 822,
+        "y": 30,
+        "w": 28,
+        "h": 18,
+        "comprimento_px": 37.0,
+        "alongamento": 6.31,
+        "prob_arranhao": null
+      },
+      {
+        "x": 960,
+        "y": 30,
+        "w": 14,
+        "h": 8,
+        "comprimento_px": 16.6,
+        "alongamento": 3.41,
+        "prob_arranhao": null
+      },
+      {
+        "x": 982,
+        "y": 70,
+        "w": 12,
+        "h": 8,
+        "comprimento_px": 14.2,
+        "alongamento": 2.66,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1076,
+        "y": 80,
+        "w": 28,
+        "h": 10,
+        "comprimento_px": 30.4,
+        "alongamento": 3.73,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1132,
+        "y": 96,
+        "w": 28,
+        "h": 12,
+        "comprimento_px": 29.6,
+        "alongamento": 2.9,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1036,
+        "y": 122,
+        "w": 16,
+        "h": 22,
+        "comprimento_px": 26.4,
+        "alongamento": 2.5,
+        "prob_arranhao": null
+      },
+      {
+        "x": 24,
+        "y": 174,
+        "w": 10,
+        "h": 14,
+        "comprimento_px": 19.0,
+        "alongamento": 3.71,
+        "prob_arranhao": null
+      },
+      {
+        "x": 678,
+        "y": 480,
+        "w": 20,
+        "h": 6,
+        "comprimento_px": 21.8,
+        "alongamento": 3.69,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1152,
+        "y": 888,
+        "w": 80,
+        "h": 36,
+        "comprimento_px": 82.8,
+        "alongamento": 3.02,
+        "prob_arranhao": null
+      },
+      {
+        "x": 1218,
+        "y": 924,
+        "w": 34,
+        "h": 14,
+        "comprimento_px": 38.8,
+        "alongamento": 5.16,
+        "prob_arranhao": null
+      }
+    ]
+  }
+}

@@ -111,3 +111,18 @@ def test_classificador_modelo_ausente_da_erro_claro():
     img, _ = imagem_sintetica()
     with pytest.raises(FileNotFoundError, match="treinar_classificador"):
         processar(img, cfg)
+
+
+def test_caixas_na_resolucao_original():
+    """Imagem 2x maior que lado_max: a caixa volta para a escala original e cobre o risco."""
+    from src.detectar import caixas
+    img, _ = imagem_sintetica()
+    grande = cv2.resize(img, (1280, 960), interpolation=cv2.INTER_NEAREST)
+    r = processar(grande, carregar_cfg("B_ajustado"))
+    assert r["escala"] == pytest.approx(0.5)
+    cxs = caixas(r)
+    assert len(cxs) == 1
+    c = cxs[0]
+    # risco original vai de (200, 200) a (800, 360) na imagem 1280x960
+    assert c["x"] <= 205 and c["x"] + c["w"] >= 795
+    assert c["y"] <= 205 and c["y"] + c["h"] >= 355
