@@ -81,3 +81,13 @@ def test_config_b_ignora_reflexo_e_acha_risco():
     assert m["fp"] == 0
     # o reflexo foi detectado pela mascara HSV
     assert r["reflexo"][350, 500] == 1
+
+
+def test_fechamento_linear_reconecta_sem_engordar():
+    m = np.zeros((40, 60), np.uint8)
+    m[20, 5:25] = 1
+    m[20, 28:50] = 1  # lacuna de 3 px ao longo do traco
+    out = aplicar_morfologia(m, [{"op": "fechar", "kernel": 9, "forma": "linha", "angulos": 8}])
+    assert out[20, 25:28].all()          # lacuna fechada
+    assert out[18:23, 10].sum() == 1      # traco continua com 1 px de largura
+    assert (out >= m).all()               # fechamento nao remove pixels
