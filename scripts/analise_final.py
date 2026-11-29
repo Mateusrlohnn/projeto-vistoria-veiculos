@@ -7,13 +7,13 @@ Le:
   data/catalogo.csv                condicoes de aquisicao por imagem
 
 Produz:
-  1. tabela consolidada A x B x C no teste, com intervalo de confianca de 95 %
+  1. tabela consolidada A x B x B_moderado x C no teste, com intervalo de confianca de 95 %
      do F1 por bootstrap sobre imagens (2000 reamostragens, semente 42);
-  2. diferenca pareada de F1 entre configuracoes (mesmo bootstrap);
+  2. diferenca pareada de F1 entre configuracoes (mesmo bootstrap) e custo de reduzir FP;
   3. ablacao do fechamento (ajuste x teste);
   4. classificador x regra na validacao por blocos (ajuste);
   5. recall por tipo de anotacao;
-  6. desempenho por condicao de aquisicao (brilho e fracao de reflexo);
+  6. P/R/F1/IoU/Dice por condicao de aquisicao (tercis de brilho, saturacao e reflexo);
   7. regioes por motivo de decisao;
   8. imagens extremas da configuracao final.
 
@@ -32,7 +32,7 @@ from scripts.analisar_resultados import instancias_por_tipo, recall_por_tipo, re
 
 RAIZ = Path("results/m3/teste")
 CONFIGS = {"A_baseline_m1": "A — baseline (M1)", "B_ajustado": "B — regra (M2, final)",
-           "C_classificador": "C — B + classificador"}
+           "B_moderado": "B_moderado — B com limiar p99,5", "C_classificador": "C — B + classificador"}
 FINAL = "B_ajustado"
 SEMENTE, N_BOOT = 42, 2000
 
@@ -96,11 +96,25 @@ def main():
     out += ["## 2. Diferenças pareadas de F1", "",
             "| comparação | ΔF1 observado | IC 95 % | proporção de reamostragens com Δ > 0 |",
             "|---|---:|---|---:|"]
-    for a, b in [("B_ajustado", "A_baseline_m1"), ("C_classificador", "B_ajustado"),
-                 ("C_classificador", "A_baseline_m1")]:
+    for a, b in [("B_ajustado", "A_baseline_m1"), ("B_moderado", "B_ajustado"),
+                 ("C_classificador", "B_ajustado"), ("C_classificador", "A_baseline_m1")]:
         d = boot[a] - boot[b]
         obs = f1_de(por_cfg[a])[0] - f1_de(por_cfg[b])[0]
         out.append(f"| {a} − {b} | {obs:+.3f} | {ic(d)} | {(d > 0).mean():.2f} |")
+    out.append("")
+
+    out += ["## 2b. Custo de reduzir falsos positivos (em relação a A)", "",
+            "Quantos arranhões detectados se perdem para cada falso positivo removido.", "",
+            "| config | FP removidos | detecções perdidas | detecções perdidas por FP removido | VP perdidos |",
+            "|---|---:|---:|---:|---:|"]
+    tot = {c: {k: sum(int(l[k]) for l in v) for k in ("fp", "detectadas", "vp")} for c, v in por_cfg.items()}
+    for c in CONFIGS:
+        if c == "A_baseline_m1":
+            continue
+        dfp = tot["A_baseline_m1"]["fp"] - tot[c]["fp"]
+        ddet = tot["A_baseline_m1"]["detectadas"] - tot[c]["detectadas"]
+        razao = f"{ddet / dfp:.2f}" if dfp > 0 else "— (FP aumentou)"
+        out.append(f"| {c} | {dfp} | {ddet} | {razao} | {tot['A_baseline_m1']['vp'] - tot[c]['vp']} |")
     out.append("")
 
     out += ["## 3. Ablação do fechamento (só a operação `fechar` muda; resto = B)", "",
@@ -136,29 +150,31 @@ def main():
     out.append("")
 
     cat = {l["id"]: l for l in ler_csv("data/catalogo.csv")}
-    br = np.array([float(cat[l["id"]]["brilho_medio"]) for l in por_cfg[FINAL]])
-    rf = np.array([float(cat[l["id"]]["frac_reflexo"]) for l in por_cfg[FINAL]])
-    t1, t2 = np.percentile(br, [100 / 3, 200 / 3])
-    med_rf = np.median(rf)
-    grupos = {
-        f"brilho baixo (< {t1:.0f})": br < t1,
-        f"brilho médio ({t1:.0f}–{t2:.0f})": (br >= t1) & (br < t2),
-        f"brilho alto (≥ {t2:.0f})": br >= t2,
-        f"reflexo ≤ mediana ({med_rf:.4f})": rf <= med_rf,
-        f"reflexo > mediana ({med_rf:.4f})": rf > med_rf,
-    }
+    ids_t = [l["id"] for l in por_cfg[FINAL]]
+    grupos = {}
+    for attr, nome in [("brilho_medio", "brilho"), ("saturacao_media", "saturação"), ("frac_reflexo", "reflexo")]:
+        v = np.array([float(cat[i][attr]) for i in ids_t])
+        t1, t2 = np.percentile(v, [100 / 3, 200 / 3])
+        fmt = (lambda x: f"{x:.3f}") if attr == "frac_reflexo" else (lambda x: f"{x:.0f}")
+        grupos[f"{nome} baixo (< {fmt(t1)})"] = v < t1
+        grupos[f"{nome} médio ({fmt(t1)}–{fmt(t2)})"] = (v >= t1) & (v < t2)
+        grupos[f"{nome} alto (≥ {fmt(t2)})"] = v >= t2
     out += ["## 6. Desempenho por condição de aquisição", "",
-            "Brilho = média do canal V (HSV); reflexo = fração de pixels com V ≥ 230 e S ≤ 40 "
-            "(`data/catalogo.csv`). Grupos pequenos: leitura apenas descritiva.", "",
-            "| condição | imagens | " + " | ".join(f"F1 {c[0]} | FP/img {c[0]}" for c in CONFIGS) + " |",
-            "|---|---:|" + "---:|---:|" * len(CONFIGS)]
+            "Tercis do teste em `data/catalogo.csv`: brilho = média do canal V (HSV); saturação = média do "
+            "canal S (proxy de cor: o conjunto é quase todo prata/cinza/branco, saturação baixa = cinza); "
+            "reflexo = fração de pixels com V ≥ 230 e S ≤ 40. 18 imagens por grupo: leitura descritiva.", "",
+            "| condição | config | precisão | recall | F1 | IoU médio | Dice médio | FP/imagem |",
+            "|---|---|---:|---:|---:|---:|---:|---:|"]
     for nome, m in grupos.items():
-        cel = []
         for c in CONFIGS:
             sel = [l for l, k in zip(por_cfg[c], m) if k]
+            f1, pr, rc = f1_de(sel)
+            pos = [l for l in sel if int(l["n_ref"]) > 0]
+            iou = np.mean([float(l["iou"]) for l in pos]) if pos else 0.0
+            dice = np.mean([float(l["dice"]) for l in pos]) if pos else 0.0
             fp = np.mean([int(l["fp"]) for l in sel])
-            cel += [f"{f1_de(sel)[0]:.3f}", f"{fp:.2f}"]
-        out.append(f"| {nome} | {int(m.sum())} | " + " | ".join(cel) + " |")
+            out.append(f"| {nome} ({int(m.sum())}) | {c} | {pr:.3f} | {rc:.3f} | {f1:.3f} | {iou:.3f} | "
+                       f"{dice:.3f} | {fp:.2f} |")
     out.append("")
 
     out += ["## 7. Regiões candidatas por motivo de decisão", "",
