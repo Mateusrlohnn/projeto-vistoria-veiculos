@@ -126,3 +126,10 @@ def test_caixas_na_resolucao_original():
     # risco original vai de (200, 200) a (800, 360) na imagem 1280x960
     assert c["x"] <= 205 and c["x"] + c["w"] >= 795
     assert c["y"] <= 205 and c["y"] + c["h"] >= 355
+
+
+def test_b_moderado_so_muda_o_limiar():
+    """E4: B_moderado deve diferir de B_ajustado apenas no limiar (comparacao controlada)."""
+    b, m = carregar_cfg("B_ajustado"), carregar_cfg("B_moderado")
+    diff = {k for k in set(b) | set(m) if b.get(k) != m.get(k)}
+    assert diff == {"nome", "limiar"}

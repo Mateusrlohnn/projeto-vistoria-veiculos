@@ -7,6 +7,10 @@
 
 - Mateus Rachadel Lohn — [@Mateusrlohnn](https://github.com/Mateusrlohnn) (trabalho individual)
 
+> **Não é um laudo de dano.** O sistema aponta regiões suspeitas para
+> revisão humana; a ausência de marcação não garante que o painel está
+> íntegro (ver [relatório §1](docs/relatorio_final.md#1-problema-contexto-objetivos-e-escopo-final)).
+
 ## 2. Problema
 
 Locadoras precisam verificar, na devolução, se o carro voltou com avarias;
@@ -22,7 +26,8 @@ distinguindo-os de reflexos, vãos entre peças e texturas.
 - **Específicos:** pipeline executável (realce → segmentação → morfologia →
   componentes → descritores → decisão); tratamento de reflexos e junções;
   comparação com o baseline da M1; ablações da morfologia e da decisão
-  (regra × classificador).
+  (regra × classificador); curva de sensibilidade do limiar (pedida na
+  devolutiva da M2).
 
 ## 4. Entradas e saídas
 
@@ -42,11 +47,20 @@ parâmetros:
 |---|---:|---:|---|---:|---:|
 | A — baseline M1 (Canny) | 0,071 | **0,287** | **0,114** [0,080; 0,145] | 0,011 | 8,50 |
 | **B — final (top-hat + regra)** | **0,170** | 0,030 | 0,050 [0,011; 0,095] | 0,017 | **1,54** |
+| B_moderado — B com limiar p99,5 | 0,083 | 0,001 | 0,003 [0,000; 0,009] | 0,002 | 0,20 |
 | C — B + Random Forest | 0,046 | 0,040 | 0,043 [0,017; 0,073] | 0,018 | 11,41 |
 
 - B reduz os falsos positivos em 82 % e não perde arranhões nas regras de
-  reflexo e junção, mas tem F1 menor que o baseline. B só supera A nas
-  fotos mais claras.
+  reflexo e junção, mas tem F1 menor que o baseline: **cada FP removido
+  custou cerca de 0,5 arranhão não detectado**. B supera A nas fotos mais
+  claras e nas mais saturadas, e com reflexo alto tem precisão 0,375
+  (A: 0,074).
+- **Sensibilidade (devolutiva da M2):** baixar o limiar não recupera
+  recall. Nenhuma das 1296 configurações da grade passa de 0,09 de recall
+  no ajuste. O "ajuste moderado" (critério fixado antes) ficou mais
+  restritivo, não melhor.
+- **Falsos negativos:** 84 % dos arranhões nem viram região candidata
+  (92 % dos `tiny-scratch`), então o gargalo é o realce, não a regra.
 - **Ablação do fechamento:** o fechamento linear orientado não melhorou o
   resultado; a elipse foi mantida.
 - **Ablação da decisão:** com 14 regiões positivas no ajuste, o
@@ -73,6 +87,7 @@ projeto-vistoria-veiculos/
 │   ├── A_baseline_m1.yaml       #   A: Canny + dilatação + área (M1)
 │   ├── B_proposto.yaml          #   B: ponto de partida da busca em grade
 │   ├── B_ajustado.yaml          #   B: configuração FINAL (escolhida no ajuste)
+│   ├── B_moderado.yaml          #   B com limiar p99,5 (curva de sensibilidade)
 │   └── C_classificador.yaml     #   C: B com a regra trocada por Random Forest
 ├── models/classificador_C.joblib  # modelo de C (treinado só no ajuste)
 ├── src/
@@ -90,7 +105,10 @@ projeto-vistoria-veiculos/
 │   ├── ablacao_fechamento.py    # M3: ablação do fechamento
 │   ├── treinar_classificador.py # M3: validação por blocos + treino (só ajuste)
 │   ├── analisar_resultados.py   # M2: análise A x B
-│   └── analise_final.py         # M3: tabela consolidada, IC, condições
+│   ├── sensibilidade_limiar.py  # M3: curva de sensibilidade + B_moderado
+│   ├── analise_final.py         # M3: tabela consolidada, IC, custo de FP, condições
+│   ├── analise_falsos_negativos.py # M3: causa de cada arranhão perdido
+│   └── figura_demonstracao.py   # M3: saída x verdade-terreno
 ├── data/
 │   ├── catalogo.csv             # características de cada imagem usada
 │   ├── split.csv                # ajuste / teste
@@ -100,6 +118,9 @@ projeto-vistoria-veiculos/
 │   ├── m3/analise_final.md      # M3: todas as tabelas do relatório final
 │   ├── m3/teste/                # M3: A, B, C no teste (métricas, descritores, máscaras)
 │   ├── m3/casos/                # M3: painéis de C
+│   ├── m3/falsos_negativos/     # M3: causas dos FN e recortes de riscos finos
+│   ├── m3/demonstracao.png      # M3: saída x verdade-terreno
+│   ├── sensibilidade/           # M3: curva do limiar e fronteira da grade
 │   ├── ablacao_fechamento/      # M3: ajuste.csv, teste.csv
 │   ├── classificador/           # M3: validação por blocos e resumo do treino
 │   ├── deteccao/                # M3: exemplos de saída final (caixas)
@@ -109,9 +130,11 @@ projeto-vistoria-veiculos/
 ├── notebooks/
 │   ├── 01_experimento_preliminar.ipynb  # M1 (usava imagens removidas; ver commit 3f42cb6)
 │   └── 02_pipeline_m2.ipynb             # demonstração do pipeline
-├── tests/test_pipeline.py       # 10 testes com imagens sintéticas
+├── tests/test_pipeline.py       # 11 testes com imagens sintéticas
 └── docs/
     ├── relatorio_final.md       # relatório final (M3)
+    ├── relatorio_m3.md          # índice (nome citado na devolutiva)
+    ├── devolutiva_m2.md         # devolutiva do professor sobre a M2
     ├── diario_m3.md             # decisões da M3
     ├── relatorio_m2.md          # relatório parcial (M2)
     ├── diario_m2.md             # decisões da M2
@@ -151,7 +174,7 @@ git checkout m3                 # versão final
 python -m venv .venv
 # Windows: .venv\Scripts\activate   |   Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-python -m pytest tests          # 10 testes; não precisam do dataset
+python -m pytest tests          # 11 testes; não precisam do dataset
 ```
 
 ## 10. Execução
@@ -177,7 +200,14 @@ for c in A_baseline_m1 B_ajustado C_classificador; do
 done
 python scripts/ablacao_fechamento.py --conjunto ajuste
 python scripts/ablacao_fechamento.py --conjunto teste
+python scripts/sensibilidade_limiar.py --conjunto ajuste   # curva + B_moderado (só ajuste)
+python scripts/sensibilidade_limiar.py --conjunto teste    # registro
+python scripts/sensibilidade_limiar.py --figura
+python -m src.executar --config configs/B_moderado.yaml --dados data/car_scratch \
+    --conjunto teste --saida results/m3/teste/B_moderado
 python scripts/analise_final.py                      # -> results/m3/analise_final.md
+python scripts/analise_falsos_negativos.py           # -> results/m3/falsos_negativos/
+python scripts/figura_demonstracao.py                # -> results/m3/demonstracao.png
 
 # opcionais
 python scripts/treinar_classificador.py              # retreina C (~1 min; semente 42)
@@ -197,8 +227,10 @@ python -m src.executar --config configs/B_ajustado.yaml --dados data/car_scratch
   — protocolo, pipeline, baseline, ablações, tabela consolidada, sucessos e
   falhas, condições de aquisição, limitações e conclusão.
 - **Tabelas:** [`results/m3/analise_final.md`](results/m3/analise_final.md).
-- **Figuras:** `results/deteccao/` (caixas), `results/casos/` e
-  `results/m3/casos/` (painéis).
+- **Figuras:** `results/m3/demonstracao.png` (saída × verdade-terreno),
+  `results/sensibilidade/` (curva e fronteira),
+  `results/m3/falsos_negativos/exemplos.png` (riscos finos perdidos),
+  `results/deteccao/` (caixas), `results/casos/` e `results/m3/casos/` (painéis).
 
 ## 12. Vídeos
 
@@ -210,6 +242,7 @@ python -m src.executar --config configs/B_ajustado.yaml --dados data/car_scratch
 
 - [`docs/relatorio_final.md`](docs/relatorio_final.md) — relatório final (M3).
 - [`docs/diario_m3.md`](docs/diario_m3.md) — decisões da M3.
+- [`docs/devolutiva_m2.md`](docs/devolutiva_m2.md) — devolutiva da M2; resposta item a item no [relatório §10](docs/relatorio_final.md#10-evolução-m1--m2--m3-e-tratamento-do-feedback).
 - [`docs/relatorio_m2.md`](docs/relatorio_m2.md) — relatório parcial da M2.
 - [`docs/diario_m2.md`](docs/diario_m2.md) — decisões da M2.
 - [`docs/proposta.md`](docs/proposta.md) — proposta técnica (revisada na M2).

@@ -64,8 +64,35 @@ conversão de escala.
 - Os resultados não favorecem a M3: nenhuma configuração supera o F1 de A
   no teste completo. Registrei isso como está.
 
-## 6. Documentação
+## 6. Documentação — `7ead00d`, `f022969`
 
-Relatório final (`docs/relatorio_final.md`), este diário e a atualização do
-README. A devolutiva da M2 ficou marcada como `[PREENCHER]` no relatório
-§10 até eu confirmar o conteúdo.
+Relatório final, este diário e a atualização do README. A branch `m3` foi
+enviada ao GitHub enquanto a devolutiva da M2 não chegava.
+
+## 7. Devolutiva da M2 (29/11) — `d31c881` em diante
+
+A devolutiva (`docs/devolutiva_m2.md`) pediu: curva de sensibilidade do
+parâmetro, um "ajuste moderado que preserve revocação sem reabrir o teste",
+desagregação por cor/reflexo, o custo de reduzir FP, exemplos de falso
+negativo em riscos finos, o papel dos polígonos e do pareamento, e não
+apresentar o método como laudo.
+
+- **Curva de sensibilidade (E4).** Escolhi o percentil do limiar porque é o
+  parâmetro que controla a segmentação. O critério do B_moderado (maior
+  recall com FP ≤ 50 % do baseline A, no ajuste) foi **commitado antes de
+  rodar** (`d31c881`), para não ser ajustado ao resultado.
+- **Resultado inesperado.** Baixar o limiar não recupera recall, e o
+  critério escolheu p99,5, o ponto mais restritivo. Considerei trocar o
+  critério e **não troquei**: seria escolher depois de ver. Em vez disso, usei
+  a grade da M2 (1296 configurações, só ajuste) para mostrar que *nenhuma*
+  configuração da família de B passa de 0,09 de recall (`baeae85`).
+- **Isso corrigiu uma afirmação minha.** O relatório dizia que o gargalo era
+  o limiar p98. A análise de causas dos falsos negativos (`e7d68ab`) mostrou
+  que 84 % dos arranhões nem viram candidatos, então o gargalo é o realce,
+  não o valor do limiar. Corrigi o relatório (§7.3).
+- **Cor.** O dataset não tem rótulo de cor e é quase todo cinza. Usei a
+  saturação como proxy e declarei o limite (`90d6f80`).
+- **Demonstração com verdade-terreno** (`bdccd65`) e aviso explícito de que
+  o sistema não é um laudo.
+- Criei `docs/relatorio_m3.md` como índice, porque a devolutiva cita esse
+  nome e o enunciado pede `relatorio_final.md`.

@@ -50,7 +50,14 @@ descrição de cada região.
 | Saída final | **caixas delimitadoras** na resolução original (imagem anotada + JSON), **máscara binária** e CSV com os descritores de cada região candidata (aprovada ou rejeitada, com o motivo) |
 | Saída de avaliação | IoU/Dice por pixel, precisão/recall/F1 por região e FP por imagem, comparados à referência |
 | Configuração final | **B** (`configs/B_ajustado.yaml`): top-hat/black-hat + máscara de reflexo + morfologia + regra por descritores |
-| Comparações | baseline A (M1) × B; ablação do fechamento (7 variantes); ablação da decisão (regra × Random Forest, config C) |
+| Comparações | baseline A (M1) × B; ablação do fechamento (7 variantes); ablação da decisão (regra × Random Forest, config C); **curva de sensibilidade do limiar e ajuste moderado B_moderado** (pedidos na devolutiva da M2) |
+
+**Uso pretendido e o que o sistema não é.** A saída é um **apoio à triagem
+visual**: aponta regiões da lataria que merecem um olhar humano. **Não é um
+laudo de dano.** Não afirma que existe ou não existe avaria, não mede
+gravidade e, como mostram os resultados (§7), deixa de marcar a maior parte
+dos arranhões. A ausência de caixas **não** significa que o painel está
+íntegro.
 
 **Mudanças em relação à proposta (M2):**
 
@@ -60,6 +67,7 @@ descrição de cada região.
 | Validação por blocos de captura (k = 4) | **feito** | Usada para escolher os hiperparâmetros do classificador e para comparar com a regra no ajuste (§7.4). |
 | Classificador sobre os descritores | **feito (config C)** | Perdeu para a regra na validação por blocos, então **não foi adotado** como sistema final. Mesmo assim foi avaliado no teste, para registro. |
 | Saída em caixas delimitadoras | **feito** | `src/detectar.py` (§4). |
+| Curva de sensibilidade e "ajuste moderado que preserve revocação" (devolutiva da M2) | **feito (E4)** | O critério definido antes da execução escolheu p99,5, mais restritivo. Nenhuma das 1296 configurações da grade da M2 alcança o recall de A no ajuste (§7.9). |
 | Experimento antes/depois com fotos próprias | **não feito, removido do escopo** | Exigia de 10 a 20 pares de fotos próprias com captura controlada (mesmo painel, posição e iluminação) e marcação manual, o que não coube no prazo. A discussão qualitativa da M2 (§8.4) continua válida, e o experimento fica como principal trabalho futuro (§9). |
 
 ## 2. Fundamentação e fontes
@@ -137,12 +145,41 @@ ser do mesmo carro. A fronteira é o maior salto de numeração no início da
 sequência (5493 → 5498). Lista exata em `data/split.csv`. As 67 fotos são
 de carros majoritariamente prata, cinza ou branco, ao ar livre.
 
-### 3.4 Referência
+### 3.4 Referência: papel dos polígonos e regra de correspondência
 
-A referência são os 921 polígonos de arranhão do próprio dataset, feitos por
-terceiros e rasterizados por `src/data.py` na escala de 640 px. Não há
-documentação do critério de anotação. Os `tiny-scratch` são marcas de
-poucos pixels.
+**Papel dos polígonos.** A referência são os 921 polígonos de arranhão do
+próprio dataset, feitos por terceiros (743 no teste). Cada polígono é uma
+**instância** de arranhão. `src/data.py` rasteriza os polígonos em máscaras
+binárias no tamanho original, e o pipeline as reduz para 640 px com vizinho
+mais próximo. Os polígonos servem para três coisas:
+1. a **união** das instâncias forma a máscara de referência usada no IoU/Dice;
+2. **cada instância** é a unidade do recall (detectada ou não);
+3. a **máscara dilatada** decide se uma região predita é VP ou FP.
+
+Também servem de rótulo de treino do classificador (§5.3), só no ajuste.
+
+**Regra de correspondência** (`src/avaliacao.py`, testada em
+`tests/test_pipeline.py::test_avaliar_conta_falso_positivo`):
+
+| Pergunta | Regra | Parâmetro |
+|---|---|---|
+| Um arranhão de referência foi **detectado**? | pelo menos 30 % dos seus pixels caem na predição **dilatada** em 3 px | `cobertura_min = 0,3`, `tolerancia_px = 3` |
+| Uma região predita é **VP**? | pelo menos 50 % dos seus pixels caem na referência **dilatada** em 3 px | `pureza_min = 0,5` |
+| Senão | região predita = **FP**; instância não detectada = **FN** | — |
+
+A regra **não é um pareamento um a um**. Uma região predita longa pode
+cobrir dois arranhões (as duas instâncias contam como detectadas) e um
+arranhão fragmentado pode gerar várias regiões VP. Por isso o recall é
+calculado sobre **instâncias** e a precisão sobre **regiões**. *Exemplo*
+(Figura 1): em `IMG_5498`, 7 das 15 instâncias são cobertas (recall 7/15),
+e das 13 regiões preditas, 7 caem sobre a referência (precisão 7/13).
+
+**Limites da referência.** Não há documentação do critério de anotação. Os
+`tiny-scratch` são marcas de poucos pixels. Na inspeção dos falsos negativos
+(§7.10) apareceram polígonos que **não descrevem um traço fino**: uma faixa
+larga sobre um friso cromado (`IMG_5553`) e o contorno de um vinco da
+carroceria (`IMG_5621`). Esses casos são inalcançáveis para um detector de
+estruturas finas e reduzem o recall de qualquer configuração.
 
 ### 3.5 Métricas
 
@@ -224,7 +261,7 @@ configs/    A_baseline_m1.yaml, B_proposto.yaml, B_ajustado.yaml, C_classificado
 models/     classificador_C.joblib (170 kB, versionado)
 results/    ajuste_B/, teste/, casos/ (M2) · ablacao_fechamento/, classificador/,
             m3/teste/, m3/casos/, m3/analise_final.md, deteccao/ (M3)
-tests/      test_pipeline.py (10 testes, imagens sintéticas, sem dataset)
+tests/      test_pipeline.py (11 testes, imagens sintéticas, sem dataset)
 ```
 
 **Saída final de demonstração** (`python -m src.detectar --imagens …`):
@@ -326,7 +363,24 @@ fixos?
 B e C diferem **só** na decisão (§5.3). Comparações em dois níveis: na
 validação por blocos no ajuste (base da escolha) e no teste (registro).
 
-### 6.4 Comandos
+### 6.4 E4 — Sensibilidade ao limiar e ajuste moderado (devolutiva da M2)
+
+**Pergunta:** quanto de precisão se troca por recall ao variar o parâmetro
+que controla a segmentação? Existe um ponto "moderado" que preserve o recall
+sem perder a redução de FP?
+
+- **Parâmetro:** percentil do limiar ∈ {90, 92, 94, 95, 96, 97, 98, 98,5,
+  99, 99,5}. Todo o resto de B fica fixo (`scripts/sensibilidade_limiar.py`).
+- **Critério de B_moderado, fixado e commitado antes da execução** (commit
+  `d31c881`): no **ajuste**, o percentil de maior recall entre os que têm
+  FP/imagem ≤ 50 % do FP/imagem de A no ajuste.
+- O teste é rodado **depois**, só para registrar a curva e avaliar o
+  B_moderado já congelado.
+- Complemento sem custo de dados: a **fronteira recall × FP/imagem** das
+  1296 configurações da grade da M2 (todas no ajuste), para ver se *alguma*
+  configuração da família de B preserva o recall.
+
+### 6.5 Comandos
 
 ```bash
 python scripts/ablacao_fechamento.py --conjunto ajuste      # E2 (escolha)
@@ -336,7 +390,14 @@ for c in A_baseline_m1 B_ajustado C_classificador; do       # avaliação final
       --conjunto teste --saida results/m3/teste/$c
 done
 python scripts/ablacao_fechamento.py --conjunto teste       # E2 (registro)
+python scripts/sensibilidade_limiar.py --conjunto ajuste    # E4 (curva + escolha de B_moderado)
+python scripts/sensibilidade_limiar.py --conjunto teste     # E4 (registro)
+python scripts/sensibilidade_limiar.py --figura             # E4 (figuras)
+python -m src.executar --config configs/B_moderado.yaml --dados data/car_scratch \
+    --conjunto teste --saida results/m3/teste/B_moderado
 python scripts/analise_final.py                             # tabelas -> results/m3/analise_final.md
+python scripts/analise_falsos_negativos.py                  # causas dos FN -> results/m3/falsos_negativos/
+python scripts/figura_demonstracao.py                       # -> results/m3/demonstracao.png
 ```
 
 ## 7. Resultados quantitativos e qualitativos
@@ -354,6 +415,7 @@ comportamento.
 |---|---:|---:|---:|---|---:|---:|---:|---:|---:|
 | A — baseline (M1) | 0,071 | **0,287** | **0,114** | [0,080; 0,145] | 0,011 | 0,022 | 494 | 8,50 | **70** |
 | **B — regra (final)** | **0,170** | 0,030 | 0,050 | [0,011; 0,095] | 0,017 | 0,027 | 100 | **1,54** | 254 |
+| B_moderado — B com p99,5 (E4) | 0,083 | 0,001 | 0,003 | [0,000; 0,009] | 0,002 | 0,003 | 12 | 0,20 | 86 |
 | C — B + classificador | 0,046 | 0,040 | 0,043 | [0,017; 0,073] | **0,018** | **0,031** | 646 | 11,41 | 315 |
 
 Tempo medido em Intel Core i5-10300H, 16 GB, Windows 10, Python 3.14,
@@ -364,8 +426,21 @@ execução sequencial.
 | Comparação | ΔF1 | IC 95 % | Reamostragens com Δ > 0 |
 |---|---:|---|---:|
 | B − A | −0,063 | [−0,114; −0,006] | 2 % |
+| B_moderado − B | −0,048 | [−0,091; −0,009] | 0 % |
 | C − B | −0,007 | [−0,032; 0,016] | 28 % |
 | C − A | −0,070 | [−0,112; −0,026] | 0 % |
+
+**Custo de reduzir falsos positivos** (em relação a A, somando o teste):
+
+| Config | FP removidos | Arranhões que deixam de ser detectados | Detecções perdidas por FP removido |
+|---|---:|---:|---:|
+| B | 376 | 191 | **0,51** |
+| B_moderado | 448 | 212 | 0,47 |
+| C | −157 (FP aumentam) | 183 | — |
+
+Ou seja: **cada falso positivo eliminado por B custou cerca de meio
+arranhão real não encontrado.** Para o uso em vistoria, é o preço de mostrar
+menos alarmes falsos.
 
 ### 7.2 E1 — A × B
 
@@ -400,11 +475,12 @@ execução sequencial.
   também ruído e bordas de reflexo, que passam a ser aprovados pelo
   critério de alongamento. O quadrado fica próximo da elipse. Nos dois
   conjuntos, elipse > quadrado > variantes lineares e sem fechamento.
-- **Interpretação:** a fragmentação que derruba o recall não vem do
-  fechamento, mas do **limiar p98**. Ele mantém só os 2 % de pixels de
-  maior resposta e os arranhões fracos não chegam inteiros à binarização.
-  Isso aparece na §7.6: 3732 fragmentos são rejeitados por área pequena,
-  85 deles sobre arranhões reais.
+- **Interpretação:** a perda de recall **não vem do fechamento**. Na M3,
+  primeiro atribuí essa perda ao limiar p98, mas o E4 (§7.9) mostrou que
+  baixar o limiar também não recupera recall. A análise dos falsos negativos
+  (§7.10) localiza o problema: 84 % dos arranhões **nunca viram região
+  candidata**, porque o realce top-hat não os destaca do fundo em nenhum
+  limiar que mantenha os FP sob controle.
 
 ### 7.4 E3 — Regra × classificador
 
@@ -459,30 +535,62 @@ de exemplos positivos, não o tipo de modelo.
 | C | rejeitadas pelo classificador | 1179 | 17 (1,4 %) |
 | C | *aprovadas* | *646* | *30 (4,6 %)* |
 
-### 7.7 Condições de aquisição
+### 7.7 Condições de aquisição (cor, brilho e reflexo)
 
-Os grupos foram divididos por tercis de brilho (média do V) e pela mediana
-da fração de reflexo especular (`data/catalogo.csv`), com 18 ou 27 imagens
-por grupo. A leitura é descritiva.
+A devolutiva pediu desagregar P/R, F1 e IoU/Dice **por tipo de cor e
+reflexo**. O conjunto não tem rótulo de cor, e quase todos os carros são
+prata, cinza ou branco. Por isso usei a **saturação média** (canal S do
+HSV) como proxy de cor: saturação baixa corresponde a cinza neutro e alta a
+pintura com algum matiz ou cena colorida. As imagens foram divididas em
+**tercis** (18 imagens cada) de brilho (média do V), saturação e fração de
+reflexo especular (`data/catalogo.csv`). A tabela completa, com P, R, F1,
+IoU, Dice e FP/imagem das 4 configurações em cada um dos 9 grupos, está em
+[`results/m3/analise_final.md` §6](../results/m3/analise_final.md#6-desempenho-por-condição-de-aquisição).
+Resumo de A × B:
 
-| Condição | Imagens | F1 A | FP/img A | F1 B | FP/img B | F1 C | FP/img C |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| brilho baixo (< 143) | 18 | 0,124 | 11,44 | 0,000 | 0,00 | 0,010 | 8,83 |
-| brilho médio (143–161) | 18 | 0,131 | 7,11 | 0,018 | 0,67 | 0,027 | 10,89 |
-| brilho alto (≥ 161) | 18 | 0,079 | 6,94 | **0,102** | 3,94 | 0,074 | 14,50 |
-| reflexo ≤ mediana | 27 | 0,092 | 8,48 | 0,055 | 2,48 | 0,047 | 13,85 |
-| reflexo > mediana | 27 | 0,132 | 8,52 | 0,044 | 0,59 | 0,033 | 8,96 |
+| Grupo (18 imagens) | Precisão A | Precisão B | Recall A | Recall B | F1 A | F1 B | IoU A | IoU B | FP/img A | FP/img B |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| brilho baixo (< 143) | 0,072 | 0,000 | 0,439 | 0,000 | 0,124 | 0,000 | 0,015 | 0,000 | 11,44 | 0,00 |
+| brilho médio | 0,086 | 0,143 | 0,280 | 0,009 | 0,131 | 0,018 | 0,014 | 0,021 | 7,11 | 0,67 |
+| brilho alto (≥ 161) | 0,053 | 0,174 | 0,152 | 0,072 | 0,079 | **0,102** | 0,006 | 0,030 | 6,94 | 3,94 |
+| saturação baixa (< 24, cinza) | 0,139 | 0,121 | 0,286 | 0,052 | 0,187 | 0,072 | 0,012 | 0,018 | 7,56 | 3,22 |
+| saturação média | 0,065 | 0,250 | 0,363 | 0,009 | 0,110 | 0,017 | 0,016 | 0,021 | 8,78 | 0,33 |
+| saturação alta (≥ 33) | **0,012** | 0,269 | 0,224 | 0,026 | 0,023 | **0,048** | 0,006 | 0,012 | 9,17 | 1,06 |
+| reflexo baixo (< 0,016) | 0,050 | 0,108 | 0,159 | 0,045 | 0,076 | 0,063 | 0,006 | 0,017 | 7,33 | 3,22 |
+| reflexo médio | 0,083 | 0,091 | 0,362 | 0,000 | 0,136 | 0,000 | 0,016 | 0,001 | 9,78 | 0,56 |
+| reflexo alto (≥ 0,034) | 0,074 | **0,375** | 0,374 | 0,038 | 0,123 | 0,069 | 0,013 | 0,033 | 8,39 | 0,83 |
 
-- **B depende do brilho:** em fotos escuras não aprova nada (F1 0, FP 0).
-  Em fotos claras é a única configuração que **supera A** (0,102 × 0,079). O
-  contraste dos arranhões cresce com a iluminação, e o limiar por percentil
-  fixa a fração de pixels, não um nível de resposta.
-- **A é o contrário:** produz mais FP em fotos escuras (11,4/imagem), onde o
-  Canny responde à textura e ao ruído realçados.
-- **Reflexo:** em imagens com mais reflexo, B gera menos FP (0,59), pois a
-  máscara HSV remove os candidatos. O F1 varia pouco entre os grupos.
+- **Brilho:** B não marca nada nas fotos escuras e é a única configuração que
+  **supera A** nas fotos claras (F1 0,102 × 0,079). O contraste dos
+  arranhões cresce com a iluminação, e o limiar por percentil fixa uma
+  fração de pixels, não um nível de resposta. A tem o comportamento oposto:
+  mais FP nas fotos escuras, onde o Canny responde ao ruído realçado.
+- **Cor (saturação):** A é bom em cinza neutro (F1 0,187), mas **colapsa em
+  cenas mais saturadas** (precisão 0,012), porque o Canny marca as bordas de
+  cor. B mantém a precisão (0,12–0,27) em todos os tercis e supera A no F1
+  no tercil mais saturado (0,048 × 0,023). Não há carros de cores fortes no
+  conjunto, então **nada se conclui sobre carros vermelhos, azuis ou pretos**.
+- **Reflexo:** com mais reflexo especular, B tem a **maior precisão (0,375)
+  e o menor FP (0,83/imagem)**. A máscara HSV remove os candidatos dos
+  reflexos brancos e mostra o custo/benefício pedido na devolutiva: precisão
+  5× maior que A, ao preço de recall 10× menor.
 
 ### 7.8 Casos de sucesso e falha
+
+**Demonstração com verdade-terreno.** Para cada caso, a saída que o usuário
+recebe e a conferência contra a referência:
+
+![Demonstração](../results/m3/demonstracao.png)
+
+*Figura 2 — Configuração final no teste (`scripts/figura_demonstracao.py`).
+Direita: contorno verde-água = referência; caixa azul = VP; caixa laranja =
+FP; contorno sem caixa = FN. `IMG_5498`: acertos nos riscos longos da área
+lisa; FP nas bordas da caixa de roda; FN nos riscos curtos. `IMG_5522`: os
+FP se concentram no reflexo do céu (alto da foto). `IMG_5581`: nenhuma
+caixa, porque os 25 arranhões, sobre um para-choque curvo, não viram
+candidatos.*
+
+Painéis com as 8 etapas intermediárias:
 
 Painéis com 8 etapas intermediárias (entrada, realce, binária, reflexo,
 morfologia, componentes, aprovadas, comparação com a referência: verde =
@@ -494,7 +602,7 @@ referência, vermelho = predição, amarelo = acerto). Os de A e B são da M2
 
 ![IMG_5498 B](../results/casos/B_ajustado/figuras/IMG_5498.png)
 
-*Figura 2 — Painel prata, arranhões finos sobre pintura lisa. A máscara de
+*Figura 3 — Painel prata, arranhões finos sobre pintura lisa. A máscara de
 reflexo (4) cobre a borda iluminada do vão da porta. Os arranhões longos
 são aprovados; os curtos se fragmentam e caem na área mínima. Na mesma foto,
 A não detecta nenhum arranhão e marca o vão e a caixa de roda
@@ -504,7 +612,7 @@ A não detecta nenhum arranhão e marca o vão e a caixa de roda
 
 ![IMG_5581 B](../results/casos/B_ajustado/figuras/IMG_5581.png)
 
-*Figura 3 — Para-choque curvo e reflexivo, com grama e asfalto no quadro.
+*Figura 4 — Para-choque curvo e reflexivo, com grama e asfalto no quadro.
 Nenhuma região candidata coincide com a referência: a falha está antes da
 decisão. Por isso C também falha aqui
 (`results/m3/casos/C_classificador/figuras/IMG_5581.png`).*
@@ -513,12 +621,92 @@ decisão. Por isso C também falha aqui
 
 ![IMG_5522 C](../results/m3/casos/C_classificador/figuras/IMG_5522.png)
 
-*Figura 4 — Configuração C na foto com reflexo de céu e galhos. As bordas
+*Figura 5 — Configuração C na foto com reflexo de céu e galhos. As bordas
 dos reflexos de ambiente são finas, alongadas, sobre entorno liso e não
 brancas. Passam na regra de B (14 FP,
 `results/casos/B_ajustado/figuras/IMG_5522.png`) e o classificador também
 as aprova. É o negativo difícil que nenhuma decisão baseada só nesses
 descritores resolve.*
+
+### 7.9 E4 — Sensibilidade ao limiar e B_moderado
+
+![Curva de sensibilidade](../results/sensibilidade/curva_sensibilidade.png)
+
+*Figura 6 — P, R e F1 (em cima) e FP/imagem (embaixo) em função do
+percentil do limiar, com o resto de B fixo. Pontilhado = baseline A. Linha
+tracejada = B (p98); linha cheia = B_moderado (p99,5). Dados:
+`results/sensibilidade/{ajuste,teste}.csv`.*
+
+- **Baixar o limiar não compra recall.** De p98 para p90, o FP/imagem
+  passa de 4,5 para 32 no ajuste (de 1,5 para 17 no teste), mas o recall só
+  vai de 0,05 para 0,07 (de 0,03 para 0,07 no teste). Os pixels adicionais
+  são textura e borda, que se fundem em manchas e são rejeitados pela regra,
+  ou aprovados como FP.
+- **Subir o limiar compra precisão a custo alto.** Acima de p98, o FP cai
+  e o recall cai junto.
+- **Resultado do critério pré-declarado.** No ajuste, A tem 3,77 FP/imagem,
+  então o teto era 1,88. Só p99,5 fica abaixo (0,92). Por isso **B_moderado =
+  p99,5**, o ponto **mais restritivo** da curva. O critério pretendia gastar
+  folga de FP em recall, mas a curva não tem essa folga. No teste,
+  B_moderado tem 0,20 FP/imagem e recall 0,001 (F1 0,003), pior que B
+  (ΔF1 −0,048, IC [−0,091; −0,009]). Mantive o resultado como definido, sem
+  trocar o critério depois de ver os números.
+- **Nenhuma configuração da família de B preserva o recall:**
+
+![Fronteira](../results/sensibilidade/fronteira_grade_ajuste.png)
+
+*Figura 7 — As 1296 configurações da busca em grade da M2 (ajuste). A
+fronteira (melhor recall para cada nível de FP) satura em **0,09 de recall**
+mesmo com 32 FP/imagem. A, com 3,8 FP/imagem, tem recall 0,24. O recall
+de A não é alcançável trocando parâmetros de B. Dados:
+`results/sensibilidade/fronteira_grade_ajuste.csv`.*
+
+**Resposta à pergunta do E4:** não há "ajuste moderado" que preserve o
+recall dentro dessa família de métodos. O que se pode escolher é o nível de
+FP aceitável, e B (p98) é o ponto de maior F1 da curva no ajuste e no
+teste.
+
+### 7.10 Falsos negativos: onde os arranhões se perdem
+
+`scripts/analise_falsos_negativos.py` classifica cada arranhão de
+referência do teste não detectado por B pela etapa em que se perdeu.
+Resultados em `results/m3/falsos_negativos/` (`instancias.csv`, `causas.md`).
+
+| Causa | `scratch` (385) | `tiny-scratch` (357) | Total |
+|---|---:|---:|---:|
+| **não segmentado** (candidatas cobrem < 30 %) | 299 (78 %) | 327 (92 %) | 626 (84 %) |
+| rejeitado: área pequena | 27 (7 %) | 17 (5 %) | 44 |
+| rejeitado: entorno texturizado | 27 (7 %) | 10 (3 %) | 37 |
+| rejeitado: pouco alongada | 10 (3 %) | 2 (1 %) | 12 |
+| coberto parcialmente (região aprovada cobre < 30 %) | 1 | 0 | 1 |
+| *detectado* | *21 (5 %)* | *1 (0 %)* | *22* |
+
+Comprimento mediano (diagonal da caixa, px a 640): `tiny-scratch` não
+segmentados têm **3,6 px**; `scratch` não segmentados têm 13,9 px, o mesmo
+que os detectados (13,4 px). Para os riscos comuns, o tamanho não explica a
+perda; o contraste e o fundo explicam.
+
+![Falsos negativos](../results/m3/falsos_negativos/exemplos.png)
+
+*Figura 8 — Recortes de arranhões perdidos, um por causa mais frequente de
+cada tipo (o mais longo, para ser visível). Interpretação:*
+- *`IMG_5534` (scratch, rejeitado por área): risco fino **visível**, mas
+  segmentado em fragmentos de poucos pixels (amarelo), cada um abaixo da
+  área mínima. É a fragmentação apontada na M2.*
+- *`IMG_5510` e `IMG_5527` (tiny-scratch): pontos de 9–10 px de diagonal
+  sem forma de traço. Um deles nem vira candidato e o outro é rejeitado
+  por área. Estão abaixo da escala que o método resolve a 640 px.*
+- *`IMG_5533` (tiny-scratch, entorno texturizado): marca colada a uma
+  borda de peça. O anel de 5 px pega a borda e a regra de textura rejeita.*
+- *`IMG_5553` e `IMG_5621` (scratch): a referência é uma **faixa larga**
+  sobre um friso cromado ou um **vinco da carroceria**, não um traço fino.
+  É um limite da anotação (§3.4).*
+
+**Conclusão:** a regra de decisão responde por só 12 % das perdas. **O
+gargalo é o realce/segmentação**, e mexer no limiar não resolve (§7.9). Isso
+explica por que nem o classificador (E3) nem o fechamento (E2) melhoraram o
+recall: os dois atuam depois da etapa em que 84 % dos arranhões já se
+perderam.
 
 ## 8. Análise de erros, limitações e ameaças à validade
 
@@ -526,9 +714,11 @@ descritores resolve.*
 
 | Erro | Onde aparece | Causa | Evidência |
 |---|---|---|---|
-| Arranhões perdidos por fragmentação | B e C, sobretudo em fotos escuras | o limiar p98 corta os traços fracos e os fragmentos caem na área mínima | §7.3, §7.6, §7.7 |
-| Falsos positivos de reflexo de ambiente | B e C | bordas de reflexos não brancos têm forma de arranhão | Figura 4 |
-| Falha de segmentação em superfície curva | B e C | variações do reflexo maiores que o contraste do arranhão | Figura 3 |
+| Arranhões que não viram candidatos (84 % dos FN) | B e C, sobretudo em fotos escuras | o realce top-hat não destaca traços de baixo contraste do fundo; baixar o limiar só traz ruído | §7.9, §7.10, Figura 8 |
+| Arranhões fragmentados | B e C | o traço vira pedaços abaixo da área mínima | Figura 8 (`IMG_5534`) |
+| Referência larga ou sobre vinco/friso | todas | o polígono não descreve um traço fino | §3.4, Figura 8 |
+| Falsos positivos de reflexo de ambiente | B e C | bordas de reflexos não brancos têm forma de arranhão | Figuras 2 e 5 |
+| Falha de segmentação em superfície curva | B e C | variações do reflexo maiores que o contraste do arranhão | Figuras 2 e 4 |
 | `tiny-scratch` não detectado | B e C | 2–10 px a 640 px | §7.5 |
 | Recall "por acaso" | A | manchas dilatadas cobrem arranhões vizinhos | IoU 0,011 |
 | Pneu, asfalto, vãos | A | Canny responde a qualquer borda | painéis de A |
@@ -570,7 +760,7 @@ descritores resolve.*
 ### 8.4 Detecção direta × antes/depois
 
 Os resultados reforçam o que a devolutiva da M1 sugeria: o principal erro
-restante (Figura 4) vem de estruturas que **existem na cena e não no dano**.
+restante (Figura 5) vem de estruturas que **existem na cena e não no dano**.
 Com uma foto de referência do mesmo painel, alinhada (ORB + homografia), os
 reflexos fixos se repetiriam e se cancelariam na diferença. O custo é exigir
 captura controlada. Esse experimento ficou fora do escopo final (§1) e é a
@@ -580,13 +770,16 @@ principal melhoria proposta.
 
 | Objetivo / critério | Atendido? | Evidência |
 |---|---|---|
-| Pipeline executável da foto até uma saída verificável | **sim** | `src/executar.py`, `src/detectar.py`, Figura 1, 10 testes |
+| Pipeline executável da foto até uma saída verificável | **sim** | `src/executar.py`, `src/detectar.py`, Figura 1, 11 testes |
 | Tratamento explícito de reflexos e junções | **sim** | 30 regiões removidas, 0 arranhões perdidos (§7.6) |
 | B reduz FP/imagem em relação a A (M2) | **sim** | 8,50 → 1,54 |
 | B sem reduzir o F1 (M2) | **não** | 0,114 → 0,050, IC da diferença negativo |
 | Classificador sobre os descritores (M3) | **implementado; não adotado** | perdeu na validação por blocos (§7.4) |
 | F1 acima do baseline A no teste (M3) | **não** | nenhuma configuração superou A no conjunto completo; B supera A só nas fotos claras (§7.7) |
 | Saída em caixas para o usuário (M3) | **sim** | Figura 1 |
+| Curva de sensibilidade e ajuste moderado (devolutiva M2) | **sim; ajuste moderado sem ganho** | §7.9 |
+| Desagregar por cor/reflexo e mostrar o custo de reduzir FP (devolutiva M2) | **sim** | §7.1, §7.7 |
+| Exemplos de falso negativo em riscos finos (devolutiva M2) | **sim** | §7.10, Figura 8 |
 | Antes/depois controlado (M3) | **não feito** | removido do escopo (§1) |
 
 **Conclusão.** Com PDI clássico, foto única e o volume de dados disponível,
@@ -594,20 +787,25 @@ principal melhoria proposta.
 visíveis em fotos bem iluminadas: B gera 1,5 falso positivo por imagem
 contra 8,5 do baseline, e não remove arranhões nas regras de reflexo e
 junção. Mas **não é possível encontrar a maioria dos arranhões**: o recall
-fica em 3 %, e o baseline mais "permissivo" tem F1 maior. As duas ablações
-mostram onde está o gargalo. Não é a morfologia (o fechamento linear não
-ajudou) nem a regra (o classificador também não ajudou): é a combinação de
-um **limiar global que fragmenta traços fracos** com **descritores que não
-separam arranhões de bordas de reflexo**. Para o uso em locadora, o sistema
-serve no máximo como sinalizador de regiões suspeitas para revisão humana em
-fotos bem iluminadas.
+fica em 3 %, e o baseline mais "permissivo" tem F1 maior. As ablações e a
+análise de falsos negativos mostram onde está o gargalo. Não é a
+morfologia (o fechamento linear não ajudou), nem a regra (o classificador
+também não ajudou; a regra responde por 12 % das perdas), nem o valor do
+limiar (a curva de sensibilidade não tem ponto que recupere o recall). É o
+**realce**: 84 % dos arranhões não se destacam do fundo o bastante para
+virar candidatos. Entre os que se destacam, **os descritores não separam
+arranhões de bordas de reflexo**. Para o uso em locadora, o sistema
+serve no máximo como **sinalizador de regiões suspeitas para revisão humana
+em fotos bem iluminadas**. Não é um laudo: a ausência de marcação não
+garante ausência de dano.
 
 **Melhorias futuras (em ordem de impacto esperado):**
 1. **Antes/depois controlado** com fotos próprias (alinhamento ORB +
    homografia + diferença), para atacar os reflexos de ambiente na origem.
-2. **Limiar por histerese ou adaptativo** em vez do p98 global, para que
-   os traços fracos cheguem inteiros à morfologia, avaliado com ablação
-   igual à E2.
+2. **Realce orientado a linhas** (filtros de linha multiescala, como
+   Frangi/Hessiana ou Gabor), avaliado com ablação igual à E2. O E4 mostrou
+   que não adianta só mudar o limiar do top-hat; é preciso uma resposta que
+   separe traços finos do fundo.
 3. **Mais dados de ajuste com licença clara** (fotos próprias anotadas ou
    CarDD com licença), condição para um classificador fazer sentido.
 4. **Resolução maior** e avaliação separada de `tiny-scratch`.
@@ -628,9 +826,22 @@ os itens 1 a 4 (licença, escopo, referência, negativos difíceis) foram
 resolvidos na M2. O item 5 (antes/depois) foi planejado para a M3 e
 **não foi executado** (§1, §8.4).
 
-**Devolutiva da M2:** **[PREENCHER — colar aqui os pontos da devolutiva da
-M2 e a ação tomada para cada um, ou registrar que não houve devolutiva
-escrita até a data desta versão.]**
+**Devolutiva da M2** (íntegra em [`devolutiva_m2.md`](devolutiva_m2.md)).
+O professor apontou como principal lacuna que **B reduz FP mas perde F1**,
+sem superioridade global, e destacou variações de cor, reflexo e elementos
+de carroceria. Ação para cada recomendação:
+
+| # | Recomendação da devolutiva | Ação na M3 | Evidência |
+|---|---|---|---|
+| 1 | Não ampliar para vários danos; só localização de arranhões em close-ups, como apoio à vistoria | Escopo mantido; antes/depois retirado; uso declarado como **apoio à triagem, não laudo** | §1, README |
+| 2 | Comparar A × B e, se possível, um ajuste moderado que preserve revocação sem reabrir o teste | A × B mantido no teste congelado. **B_moderado** escolhido no ajuste por critério commitado antes da execução. Resultado: nenhum ajuste da família de B preserva o recall | §6.4, §7.9, Figuras 6–7, commit `d31c881` |
+| 3 | Desagregar P/R, F1, IoU/Dice por cor/reflexo; mostrar o custo de reduzir FP | Tercis de brilho, saturação (proxy de cor) e reflexo, com as 6 métricas por config; tabela "detecções perdidas por FP removido" (0,51 para B) | §7.1, §7.7, `results/m3/analise_final.md` |
+| 4 | Conferir a obtenção do dataset; manter o teste congelado; documentar o papel dos polígonos e o pareamento | Download e `preparar_dados.py` reproduzem `split.csv`/`catalogo.csv` bit a bit; nenhum parâmetro escolhido no teste; nova §3.4 com o papel dos polígonos e a regra de correspondência | §3.1, §3.4, §3.6, §12.2 |
+| 5 | Demonstração com máscara, marcação na lataria, verdade-terreno e interpretação dos erros; não apresentar como laudo | Figura de saída × referência com VP/FP/FN e interpretação; painéis de 8 etapas; aviso de "não é laudo" | §7.8 (Figura 2), §1 |
+| — | Experimento final: A × B em conjunto congelado, ganho de precisão × perda de revocação e curva de sensibilidade | Feito como descrito | §7.1, §7.9 |
+| — | Evidência mínima: tabela P/R/F1/IoU, exemplos de FN em riscos finos, documentação do acesso ao dataset | Tabela consolidada; análise de causas dos FN com recortes de `tiny-scratch`; §3.1 | §7.1, §7.10 (Figura 8), §3.1 |
+| — | `docs/relatorio_m3.md` | Criado como índice apontando para este relatório (o enunciado da M3 pede `relatorio_final.md`) | [`relatorio_m3.md`](relatorio_m3.md) |
+| — | Página itch.io, slides, apresentação | Pertencem à atividade M3-B | — |
 
 **Itens do plano da M3** (relatório da M2, §8): 1 (fechamento) → E2; 2
 (blocos) → §5.3; 3 (classificador) → E3; 4 (antes/depois) → não feito; 5
@@ -649,9 +860,9 @@ responsável por todas as frentes:
 
 | Frente | Evidência |
 |---|---|
-| Implementação | `src/`, `scripts/` (commits da branch `m3`: `8375681`, `9746235`, `05af76d`, `7a26eeb`) |
+| Implementação | `src/`, `scripts/` (branch `m3`: `8375681`, `9746235`, `05af76d`, `7a26eeb`, `d31c881`, `baeae85`, `e7d68ab`, `90d6f80`, `bdccd65`) |
 | Dados | seleção e preparação (`scripts/preparar_dados.py`, `data/catalogo.csv`, M2) |
-| Experimentos | E1–E3, `results/ablacao_fechamento/`, `results/classificador/`, `results/m3/` |
+| Experimentos | E1–E4, `results/ablacao_fechamento/`, `results/classificador/`, `results/sensibilidade/`, `results/m3/` |
 | Análise | `results/m3/analise_final.md`, §7–§8 |
 | Documentação e revisão | este relatório, README, diários; revisão de cada etapa antes do commit |
 
@@ -659,7 +870,7 @@ responsável por todas as frentes:
 
 | Ferramenta | Finalidade | Materiais | Verificação |
 |---|---|---|---|
-| Claude Code (Anthropic, modelo Claude Opus 5.5) — M3 | mapeamento do que faltava frente ao enunciado e à rubrica; código do fechamento linear, do classificador, da saída em caixas e das análises; execução dos experimentos; redação deste relatório, do diário da M3 e da atualização do README | `src/pipeline.py`, `src/classificador.py`, `src/detectar.py`, `src/executar.py`, `scripts/ablacao_fechamento.py`, `scripts/treinar_classificador.py`, `scripts/analise_final.py`, `tests/test_pipeline.py`, `configs/C_classificador.yaml`, `docs/relatorio_final.md`, `docs/diario_m3.md`, `README.md` | testes automatizados (10), conferência de que A e B reproduzem exatamente os números da M2, execução real dos comandos da §12, inspeção das figuras, revisão de cada commit por mim |
+| Claude Code (Anthropic, modelo Claude Opus 5.5) — M3 | mapeamento do que faltava frente ao enunciado, à rubrica e à devolutiva da M2; código do fechamento linear, do classificador, da saída em caixas e das análises; execução dos experimentos; redação deste relatório, do diário da M3 e da atualização do README | `src/pipeline.py`, `src/classificador.py`, `src/detectar.py`, `src/executar.py`, `scripts/ablacao_fechamento.py`, `scripts/treinar_classificador.py`, `scripts/analise_final.py`, `scripts/sensibilidade_limiar.py`, `scripts/analise_falsos_negativos.py`, `scripts/figura_demonstracao.py`, `configs/B_moderado.yaml`, `docs/relatorio_m3.md`, `tests/test_pipeline.py`, `configs/C_classificador.yaml`, `docs/relatorio_final.md`, `docs/diario_m3.md`, `README.md` | testes automatizados (11), conferência de que A e B reproduzem exatamente os números da M2, execução real dos comandos da §12, inspeção das figuras, revisão de cada commit por mim |
 | Claude Code — M2 | planejamento, busca do dataset, código, experimentos e documentação da M2 | ver [relatório da M2, §12](relatorio_m2.md#12-declaração-de-uso-de-ia-generativa) | idem |
 | (M1) ferramenta de IA generativa | estruturação da documentação | `README.md`, `docs/proposta.md` da M1 | revisão própria |
 
@@ -675,6 +886,8 @@ utilizada.
 - BREIMAN, L. Random Forests. *Machine Learning*, v. 45, n. 1, p. 5–32, 2001.
 - CANNY, J. A Computational Approach to Edge Detection. *IEEE TPAMI*, v. 8,
   n. 6, 1986.
+- FRANGI, A. F. et al. Multiscale Vessel Enhancement Filtering. In: *MICCAI*,
+  1998 (citado como melhoria futura).
 - EFRON, B.; TIBSHIRANI, R. J. *An Introduction to the Bootstrap*. Chapman &
   Hall, 1993.
 - GONZALEZ, R. C.; WOODS, R. E. *Digital Image Processing*. 4. ed. Pearson,
@@ -699,7 +912,7 @@ o download do dataset na Roboflow (conta gratuita).
 
 ```bash
 pip install -r requirements.txt
-python -m pytest tests                       # 10 testes; não precisam do dataset
+python -m pytest tests                       # 11 testes; não precisam do dataset
 
 # dados (ver §3.1): extrair o zip em data/raw/car_scratch_v10/
 python scripts/preparar_dados.py
@@ -716,7 +929,14 @@ for c in A_baseline_m1 B_ajustado C_classificador; do
 done
 python scripts/ablacao_fechamento.py --conjunto ajuste
 python scripts/ablacao_fechamento.py --conjunto teste
+python scripts/sensibilidade_limiar.py --conjunto ajuste   # E4: curva + B_moderado
+python scripts/sensibilidade_limiar.py --conjunto teste
+python scripts/sensibilidade_limiar.py --figura
+python -m src.executar --config configs/B_moderado.yaml --dados data/car_scratch \
+    --conjunto teste --saida results/m3/teste/B_moderado
 python scripts/analise_final.py              # -> results/m3/analise_final.md
+python scripts/analise_falsos_negativos.py   # -> results/m3/falsos_negativos/
+python scripts/figura_demonstracao.py        # -> results/m3/demonstracao.png
 
 # opcional: retreinar o classificador (~1 min; o modelo já está versionado)
 python scripts/treinar_classificador.py
