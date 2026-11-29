@@ -1,0 +1,55 @@
+{
+  "config": {
+    "nome": "B_moderado",
+    "lado_max": 640,
+    "blur_ksize": 3,
+    "clahe": true,
+    "metodo": "tophat",
+    "tophat_kernel": 9,
+    "limiar": "p99.5",
+    "reflexo": {
+      "v_min": 230,
+      "s_max": 40,
+      "dilatar": 7,
+      "remover_antes": true
+    },
+    "morfologia": [
+      {
+        "op": "abrir",
+        "kernel": 2,
+        "iter": 1,
+        "forma": "quadrado"
+      },
+      {
+        "op": "fechar",
+        "kernel": 5,
+        "iter": 1,
+        "forma": "elipse"
+      }
+    ],
+    "filtros": {
+      "area_min": 15,
+      "area_max_frac": 0.05,
+      "alongamento_min": 2.5,
+      "frac_reflexo_max": 0.3,
+      "textura_entorno_max": 20,
+      "juncao_comp_frac": 0.15
+    }
+  },
+  "conjunto": "teste",
+  "resumo": {
+    "imagens": 54,
+    "iou_medio": 0.0018047708725674827,
+    "dice_medio": 0.003289003289003289,
+    "instancias_ref": 743,
+    "detectadas": 1,
+    "regioes_preditas": 12,
+    "vp": 1,
+    "fp": 11,
+    "fp_por_imagem": 0.2037037037037037,
+    "precisao": 0.08333333333333333,
+    "recall": 0.0013458950201884253,
+    "f1": 0.0026490066225165567,
+    "tempo_medio_ms": 86.1
+  }
+}

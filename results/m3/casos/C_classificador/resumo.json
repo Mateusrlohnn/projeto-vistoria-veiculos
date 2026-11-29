@@ -1,0 +1,60 @@
+{
+  "config": {
+    "nome": "C_classificador",
+    "lado_max": 640,
+    "blur_ksize": 3,
+    "clahe": true,
+    "metodo": "tophat",
+    "tophat_kernel": 9,
+    "limiar": "p98",
+    "reflexo": {
+      "v_min": 230,
+      "s_max": 40,
+      "dilatar": 7,
+      "remover_antes": true
+    },
+    "morfologia": [
+      {
+        "op": "abrir",
+        "kernel": 2,
+        "iter": 1,
+        "forma": "quadrado"
+      },
+      {
+        "op": "fechar",
+        "kernel": 5,
+        "iter": 1,
+        "forma": "elipse"
+      }
+    ],
+    "filtros": {
+      "area_min": 15,
+      "area_max_frac": 0.05,
+      "alongamento_min": 2.5,
+      "frac_reflexo_max": 0.3,
+      "textura_entorno_max": 20,
+      "juncao_comp_frac": 0.15
+    },
+    "decisao": {
+      "tipo": "classificador",
+      "modelo": "models/classificador_C.joblib",
+      "limiar": 0.05
+    }
+  },
+  "conjunto": "teste",
+  "resumo": {
+    "imagens": 4,
+    "iou_medio": 0.06542793780047518,
+    "dice_medio": 0.11697789665276774,
+    "instancias_ref": 48,
+    "detectadas": 7,
+    "regioes_preditas": 67,
+    "vp": 7,
+    "fp": 60,
+    "fp_por_imagem": 15.0,
+    "precisao": 0.1044776119402985,
+    "recall": 0.14583333333333334,
+    "f1": 0.1217391304347826,
+    "tempo_medio_ms": 666.4
+  }
+}

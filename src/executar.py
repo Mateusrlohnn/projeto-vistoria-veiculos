@@ -5,7 +5,7 @@ Uso:
         --conjunto teste --saida results/B_teste --figuras 6
 
 Saidas em --saida:
-    metricas_por_imagem.csv   IoU, Dice, detectadas, VP, FP por imagem
+    metricas_por_imagem.csv   IoU, Dice, detectadas, VP, FP e tempo de processamento (ms) por imagem
     descritores.csv           uma linha por regiao candidata (aprovada ou nao, com motivo)
     resumo.json               indicadores agregados + configuracao usada
     figuras/<id>.png          painel com saidas intermediarias (primeiras N imagens)
@@ -14,6 +14,7 @@ Saidas em --saida:
 import argparse
 import csv
 import json
+import time
 from pathlib import Path
 
 import cv2
@@ -56,12 +57,15 @@ def executar(cfg, dados, conjunto, saida, n_figuras=0, categoria=None, split="da
 
     linhas, regioes = [], []
     for i, a in enumerate(amostras):
-        r = processar(ler_imagem(a.caminho), cfg)
+        img = ler_imagem(a.caminho)
+        t0 = time.perf_counter()
+        r = processar(img, cfg)
+        tempo_ms = (time.perf_counter() - t0) * 1000
         shape = r["predicao"].shape
         insts = [redimensionar_mascara(m, shape) for m in a.instancias]
 
         met = avaliar_imagem(r["predicao"], insts)
-        linhas.append({"id": a.id, **met})
+        linhas.append({"id": a.id, **met, "tempo_ms": round(tempo_ms, 1)})
         ref = np.zeros(shape, np.uint8)
         for m in insts:
             ref |= m
@@ -76,6 +80,7 @@ def executar(cfg, dados, conjunto, saida, n_figuras=0, categoria=None, split="da
     _csv(saida / "metricas_por_imagem.csv", linhas)
     _csv(saida / "descritores.csv", regioes)
     resumo = resumir(linhas)
+    resumo["tempo_medio_ms"] = round(float(np.mean([l["tempo_ms"] for l in linhas])), 1)
     with open(saida / "resumo.json", "w", encoding="utf-8") as f:
         json.dump({"config": cfg, "conjunto": conjunto, "resumo": resumo}, f, indent=2, ensure_ascii=False)
     return resumo, linhas

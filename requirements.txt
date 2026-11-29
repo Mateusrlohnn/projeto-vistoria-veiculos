@@ -7,3 +7,5 @@ PyYAML==6.0.3
 # notebook e testes
 jupyter
 pytest==9.0.3
+# M3: classificador de regioes (joblib vem com o scikit-learn)
+scikit-learn==1.8.0

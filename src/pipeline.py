@@ -87,14 +87,49 @@ def mascara_reflexo(hsv, cfg):
 # ---------------------------------------------------------------- morfologia
 
 
+def elemento_linear(comprimento, angulo_graus):
+    """Elemento estruturante em forma de segmento de reta (1 px de largura)."""
+    k = comprimento if comprimento % 2 else comprimento + 1
+    se = np.zeros((k, k), np.uint8)
+    c = k // 2
+    t = np.deg2rad(angulo_graus)
+    dx, dy = round(c * np.cos(t)), round(-c * np.sin(t))
+    cv2.line(se, (c - dx, c - dy), (c + dx, c + dy), 1, 1)
+    return se
+
+
+def fechamento_linear(binaria, comprimento, n_angulos=8, iteracoes=1):
+    """Uniao de fechamentos com segmentos de reta em `n_angulos` orientacoes.
+
+    Um arranhao fino fragmentado tem lacunas AO LONGO do traco. O fechamento
+    com um segmento alinhado ao traco reconecta essas lacunas sem engordar o
+    traco nem unir manchas vizinhas em outras direcoes (o que a elipse faz).
+    Como cada fechamento contem a imagem original, a uniao tambem contem.
+    """
+    out = binaria.copy()
+    for i in range(n_angulos):
+        se = elemento_linear(comprimento, 180.0 * i / n_angulos)
+        out |= cv2.morphologyEx(binaria, cv2.MORPH_CLOSE, se, iterations=iteracoes)
+    return out
+
+
 def aplicar_morfologia(binaria, operacoes):
-    """Aplica em sequencia operacoes do tipo {op, kernel, iter, forma}."""
+    """Aplica em sequencia operacoes do tipo {op, kernel, iter, forma}.
+
+    forma = elipse | quadrado | cruz | linha. Com `linha`, o fechamento e a
+    uniao de fechamentos lineares em `angulos` orientacoes (padrao 8).
+    """
     ops = {"dilatar": cv2.MORPH_DILATE, "erodir": cv2.MORPH_ERODE,
            "abrir": cv2.MORPH_OPEN, "fechar": cv2.MORPH_CLOSE}
     formas = {"elipse": cv2.MORPH_ELLIPSE, "quadrado": cv2.MORPH_RECT, "cruz": cv2.MORPH_CROSS}
     out = binaria.copy()
     for o in operacoes or []:
         k = o["kernel"]
+        if o.get("forma") == "linha":
+            if o["op"] != "fechar":
+                raise ValueError("forma 'linha' so e suportada em 'fechar'")
+            out = fechamento_linear(out, k, o.get("angulos", 8), o.get("iter", 1))
+            continue
         se = cv2.getStructuringElement(formas[o.get("forma", "quadrado")], (k, k))
         out = cv2.morphologyEx(out, ops[o["op"]], se, iterations=o.get("iter", 1))
     return out
@@ -155,13 +190,20 @@ def processar(img_bgr, cfg):
     morf = aplicar_morfologia(binaria, cfg.get("morfologia"))
     rotulos = measure.label(morf, connectivity=2)
 
-    descritores, predicao = [], np.zeros_like(morf)
-    for reg in measure.regionprops(rotulos, intensity_image=cinza):
-        d = extrair_descritores(reg, cinza, hsv, reflexo, img.shape)
-        d["aprovada"], d["motivo"] = regiao_aprovada(d, cfg.get("filtros", {}))
-        descritores.append(d)
-        if d["aprovada"]:
-            predicao[rotulos == reg.label] = 1
+    filtros = cfg.get("filtros", {})
+    descritores = [extrair_descritores(reg, cinza, hsv, reflexo, img.shape)
+                   for reg in measure.regionprops(rotulos, intensity_image=cinza)]
+    decisao = cfg.get("decisao", {"tipo": "regra"})
+    if decisao["tipo"] == "classificador":
+        from .classificador import decidir
+        decidir(descritores, decisao, filtros)
+    elif decisao["tipo"] == "regra":
+        for d in descritores:
+            d["aprovada"], d["motivo"] = regiao_aprovada(d, filtros)
+    else:
+        raise ValueError(f"decisao desconhecida: {decisao['tipo']}")
+    aprovados = [d["rotulo"] for d in descritores if d["aprovada"]]
+    predicao = np.isin(rotulos, aprovados).astype(np.uint8)
 
     return {"img": img, "escala": escala, "cinza": cinza, "realce": realce,
             "binaria": binaria, "reflexo": reflexo, "morfologia": morf,
